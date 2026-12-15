@@ -1,72 +1,49 @@
 import streamlit as st
+import requests
+import hashlib
 import pandas as pd
 from datetime import date, datetime
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="EggHub SA + ChickenPro", page_icon="🥚", layout="wide")
+URL = st.secrets["SUPABASE_URL"]
+KEY = st.secrets["SUPABASE_KEY"]
+ADMIN_PW = st.secrets["ADMIN_PASSWORD"]
+H = {"apikey": KEY, "Authorization": f"Bearer {KEY}", "Content-Type": "application/json", "Prefer": "return=representation"}
+COPYRIGHT = "© 2026 EggHub SA + ChickenPro by Sbusiso Malambe."
 
-def now_str():
-    return datetime.now().strftime("%A, %d %b %Y | %H:%M:%S")
+def hash_pin(p): return hashlib.sha256(str(p or "").strip().encode()).hexdigest()
+def check_pin(inp, stored): return str(stored or "").strip()==hash_pin(str(inp or "").strip()) or str(stored or "").strip()==str(inp or "").strip()
+def get(t,q="select=*"):
+    try:
+        r=requests.get(f"{URL}/rest/v1/{t}?{q}",headers=H,timeout=15); j=r.json(); return j if isinstance(j,list) else []
+    except: return []
+def post(t,d):
+    try:
+        r=requests.post(f"{URL}/rest/v1/{t}",headers=H,json=d,timeout=15); return r.status_code in [200,201]
+    except: return False
+def patch(t,q,d):
+    try:
+        r=requests.patch(f"{URL}/rest/v1/{t}?{q}",headers=H,json=d,timeout=15); return r.status_code in [200,204]
+    except: return False
+def dele(t,q):
+    try:
+        r=requests.delete(f"{URL}/rest/v1/{t}?{q}",headers=H,timeout=15); return r.status_code in [200,204]
+    except: return False
 def vat_breakdown(total):
     ex=total/1.15; return ex, total-ex
+def now_str(): return datetime.now().strftime("%A, %d %b %Y | %H:%M:%S")
+def now_time(): return datetime.now().strftime("%H:%M:%S")
 def grade_from_weight(g):
-    if g < 51: return "Small"
-    if g < 60: return "Medium"
-    if g < 69: return "Large"
-    if g < 77: return "Extra Large"
+    if g<51: return "Small"
+    if g<60: return "Medium"
+    if g<69: return "Large"
+    if g<77: return "Extra Large"
     return "Jumbo"
+def print_pdf(title, html_content, key, btn_text):
+    btn=f"""<div style="text-align:center"><button onclick="printX_{key}()" style="background:#FF6D00;color:#FFFFFF;font-size:18px;font-weight:900;padding:14px 22px;border:none;border-radius:14px;cursor:pointer;width:100%">{btn_text}</button><p style="color:#FFFFFF;font-size:12px">Printed: {now_str()}</p><div id="px-{key}" style="display:none">{html_content}</div></div><script>function printX_{key}(){{var c=document.getElementById('px-{key}').innerHTML;var w=window.open('','_blank','width=800,height=800');w.document.write('<html><head><title>{title}</title><style>body{{font-family:Arial;color:#000;background:#fff;padding:20px}}</style></head><body>'+c+'<br><button onclick="window.print()">PRINT / SAVE PDF</button></body></html>');w.document.close();setTimeout(function(){{w.print();}},500);}}</script>"""
+    components.html(btn,height=110)
 
-# ===== REAL STOCK - PER FARMER - LOADED REAL =====
-# farm_stock[farm_name] = {hens, egg_trays, feed_kg, feed_cost_total}
-if "farmers" not in st.session_state:
-    st.session_state.farmers = [
-        {"name":"Thandi Farm","owner":"Thandi","phone":"0711111111","area":"White River","hens":500,"breed":"Brown - Lohmann","pin":"1234","rating":5,"warnings":0,"active":True},
-        {"name":"Sbusiso Farm","owner":"Sbusiso","phone":"0665509853","area":"Mbombela","hens":800,"breed":"Brown - Lohmann","pin":"1234","rating":5,"warnings":0,"active":True},
-        {"name":"Maria Farm","owner":"Maria","phone":"0722222222","area":"Barberton","hens":300,"breed":"White - Leghorn","pin":"1234","rating":4,"warnings":1,"active":True},
-    ]
-if "buyers" not in st.session_state:
-    st.session_state.buyers = [
-        {"name":"Spar White River","owner":"Manager","phone":"0733333333","type":"Spar / Shoprite / Retail","area":"White River","pin":"1234","active":True},
-        {"name":"Mama Bakery","owner":"Mama","phone":"0744444444","type":"Bakery","area":"Mbombela","pin":"1234","active":True},
-    ]
-# REAL FARM STOCK - This is the REAL subtraction engine
-if "farm_stock" not in st.session_state:
-    st.session_state.farm_stock = {
-        "Thandi Farm": {"hens":500,"egg_trays":15,"feed_kg":200,"feed_used_total":0,"eggs_total":450,"deaths_total":0},
-        "Sbusiso Farm": {"hens":800,"egg_trays":20,"feed_kg":300,"feed_used_total":0,"eggs_total":600,"deaths_total":0},
-        "Maria Farm": {"hens":300,"egg_trays":10,"feed_kg":120,"feed_used_total":0,"eggs_total":270,"deaths_total":0},
-    }
-if "listings" not in st.session_state:
-    st.session_state.listings = [
-        {"farm":"Thandi Farm","area":"White River","trays":10,"grade":"Large","farmer_price":50.0,"buyer_price":55.0,"date":str(date.today()),"status":"Available"},
-        {"farm":"Sbusiso Farm","area":"Mbombela","trays":12,"grade":"Large","farmer_price":50.0,"buyer_price":55.0,"date":str(date.today()),"status":"Available"},
-        {"farm":"Maria Farm","area":"Barberton","trays":8,"grade":"Medium","farmer_price":48.0,"buyer_price":53.0,"date":str(date.today()),"status":"Available"},
-    ]
-if "orders" not in st.session_state:
-    st.session_state.orders = [
-        {"id":1,"buyer":"Spar White River","farm":"Thandi Farm","trays":5,"price":55.0,"total":275.0,"order_date":str(date.today()),"delivery_date":str(date.today()),"status":"Delivered"},
-    ]
-if "quality" not in st.session_state:
-    st.session_state.quality = [
-        {"farm":"Thandi Farm","trays":15,"sample":10,"cracks":0,"dirty":0,"weight":62.0,"grade":"Large","candle":"Clear - Good","result":"PASS","date":str(date.today())},
-    ]
-if "daily_log" not in st.session_state:
-    st.session_state.daily_log = []  # Real daily entries
-if "farmer" not in st.session_state: st.session_state.farmer=None
-if "buyer" not in st.session_state: st.session_state.buyer=None
-if "is_admin" not in st.session_state: st.session_state.is_admin=False
-if "next_order_id" not in st.session_state: st.session_state.next_order_id=2
-
-def get_stock(farm_name):
-    # Ensure stock exists for new farmers
-    if farm_name not in st.session_state.farm_stock:
-        # Find hens from farmer record
-        hens=500
-        for f in st.session_state.farmers:
-            if f["name"]==farm_name: hens=int(f["hens"])
-        st.session_state.farm_stock[farm_name]={"hens":hens,"egg_trays":0,"feed_kg":0,"feed_used_total":0,"eggs_total":0,"deaths_total":0}
-    return st.session_state.farm_stock[farm_name]
-
+st.set_page_config(page_title="EggHub SA + ChickenPro LIVE", page_icon="🥚", layout="wide")
 st.markdown("""
 <style>
 .stApp { background-color: #121212 !important; }
@@ -79,7 +56,7 @@ div[data-testid="stButton"] > button[kind="primary"] { background-color: #00C853
 .stTextInput label, .stNumberInput label, .stSelectbox label, .stDateInput label { color: #FFD54F !important; font-weight: 800 !important; font-size: 16px !important; }
 div[data-baseweb="select"] { background-color: #FFFFFF !important; } div[data-baseweb="select"] * { color: #000000 !important; }
 div[data-baseweb="popover"], div[data-baseweb="menu"], div[data-baseweb="option"] { background-color: #FFFFFF !important; color: #000000 !important; }
-.stTabs [data-baseweb="tab"] { font-size: 15px !important; font-weight: 800 !important; color: #FFD54F !important; }
+.stTabs [data-baseweb="tab"] { font-size: 14px !important; font-weight: 800 !important; color: #FFD54F !important; }
 .stTabs [aria-selected="true"] { background-color: #FF6D00 !important; color: #FFFFFF !important; border-radius: 12px 12px 0 0 !important; }
 section[data-testid="stSidebar"] { background-color: #000000 !important; }
 section[data-testid="stSidebar"] label { color: #FFD54F !important; }
@@ -91,280 +68,361 @@ div[data-testid="stAlert"] p, div[data-testid="stAlert"] span { color: #000000 !
 def W(text, size=16, color="#FFFFFF", bold=False):
     b="font-weight:900;" if bold else "font-weight:600;"
     st.markdown(f"<p style='color:{color} !important;font-size:{size}px;{b}margin:6px 0'>{text}</p>", unsafe_allow_html=True)
-def TITLE(text):
-    st.markdown(f"<h2 style='color:#FFC107 !important;font-size:22px;font-weight:900;margin:10px 0'>{text}</h2>", unsafe_allow_html=True)
-def SUBTITLE(text):
-    st.markdown(f"<h3 style='color:#FFD54F !important;font-size:18px;font-weight:800;margin:8px 0'>{text}</h3>", unsafe_allow_html=True)
-def KPI(label, value, color="#FFC107", sub=""):
-    st.markdown(f"""<div style="background-color:#000000;border:2px solid {color};border-radius:18px;padding:16px 12px;text-align:center"><div style="color:#FFD54F;font-size:13px;font-weight:800">{label}</div><div style="color:#FFFFFF;font-size:32px;font-weight:900;margin:6px 0">{value}</div><div style="color:#BBBBBB;font-size:12px">{sub}</div></div>""", unsafe_allow_html=True)
-def BIG(label, value, bg="#00C853"):
-    st.markdown(f"""<div style="background-color:{bg};border-radius:16px;padding:16px;text-align:center"><div style="color:#FFFFFF;font-size:14px;font-weight:800">{label}</div><div style="color:#FFFFFF;font-size:34px;font-weight:900">{value}</div></div>""", unsafe_allow_html=True)
-def CARD(text):
-    st.markdown(f"<div style='background-color:#1E1E1E;border:1px solid #444;border-radius:12px;padding:12px;margin:6px 0;color:#FFFFFF'><span style='color:#FFFFFF'>{text}</span></div>", unsafe_allow_html=True)
-def YELLOW_ALERT(text):
-    st.markdown(f"<div style='background-color:#FFD600 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:16px;font-weight:900'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
-def BLUE_ALERT(text):
-    st.markdown(f"<div style='background-color:#90CAF9 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:16px;font-weight:700'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
-def GREEN_ALERT(text):
-    st.markdown(f"<div style='background-color:#A5D6A7 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:16px;font-weight:800'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
-def RED_ALERT(text):
-    st.markdown(f"<div style='background-color:#FF8A80 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:16px;font-weight:900'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
-def print_generic(title, html_content, key, btn_text):
-    btn=f"""<div style="text-align:center"><button onclick="printX_{key}()" style="background:#FF6D00;color:#FFFFFF;font-size:19px;font-weight:900;padding:16px 24px;border:none;border-radius:14px;cursor:pointer;width:100%">{btn_text}</button><p style="color:#FFFFFF;font-size:13px">{now_str()}</p><div id="px-{key}" style="display:none">{html_content}</div></div><script>function printX_{key}(){{var c=document.getElementById('px-{key}').innerHTML;var w=window.open('','_blank','width=800,height=800');w.document.write('<html><head><title>{title}</title><style>body{{font-family:Arial;color:#000;background:#fff;padding:20px}}</style></head><body>'+c+'<br><button onclick="window.print()">PRINT / SAVE PDF</button></body></html>');w.document.close();setTimeout(function(){{w.print();}},500);}}</script>"""
-    components.html(btn,height=115)
+def TITLE(text): st.markdown(f"<h2 style='color:#FFC107 !important;font-size:22px;font-weight:900;margin:10px 0'>{text}</h2>", unsafe_allow_html=True)
+def SUBTITLE(text): st.markdown(f"<h3 style='color:#FFD54F !important;font-size:18px;font-weight:800;margin:8px 0'>{text}</h3>", unsafe_allow_html=True)
+def KPI(label, value, color="#FFC107", sub=""): st.markdown(f"""<div style="background-color:#000000;border:2px solid {color};border-radius:18px;padding:14px 10px;text-align:center"><div style="color:#FFD54F;font-size:12px;font-weight:800">{label}</div><div style="color:#FFFFFF;font-size:30px;font-weight:900;margin:6px 0">{value}</div><div style="color:#BBBBBB;font-size:11px">{sub}</div></div>""", unsafe_allow_html=True)
+def BIG(label, value, bg="#00C853"): st.markdown(f"""<div style="background-color:{bg};border-radius:16px;padding:14px;text-align:center"><div style="color:#FFFFFF;font-size:13px;font-weight:800">{label}</div><div style="color:#FFFFFF;font-size:32px;font-weight:900">{value}</div></div>""", unsafe_allow_html=True)
+def CARD(text): st.markdown(f"<div style='background-color:#1E1E1E;border:1px solid #444;border-radius:12px;padding:12px;margin:6px 0;color:#FFFFFF'><span style='color:#FFFFFF'>{text}</span></div>", unsafe_allow_html=True)
+def YELLOW_ALERT(text): st.markdown(f"<div style='background-color:#FFD600 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:15px;font-weight:900'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
+def BLUE_ALERT(text): st.markdown(f"<div style='background-color:#90CAF9 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:15px;font-weight:700'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
+def GREEN_ALERT(text): st.markdown(f"<div style='background-color:#A5D6A7 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:15px;font-weight:800'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
+def RED_ALERT(text): st.markdown(f"<div style='background-color:#FF8A80 !important;border-radius:12px;padding:14px;color:#000000 !important;font-size:15px;font-weight:900'><span style='color:#000000 !important'>{text}</span></div>", unsafe_allow_html=True)
 
-st.markdown(f"""<div style="background-color:#000000;border:2px solid #FFC107;border-radius:16px;padding:12px;text-align:center;margin-bottom:10px"><div style="font-size:30px;font-weight:900;color:#FFC107">🥚 EGGHUB <span style="color:#FFFFFF">SA</span> + <span style="color:#00C853">CHICKENPRO</span></div><div style="color:#FFFFFF;font-size:14px;font-weight:700">📅 {now_str()} &nbsp;|&nbsp; 1 LOGIN = 2 PACKAGES &nbsp;•&nbsp; MY FARM + MARKETPLACE &nbsp;•&nbsp; REAL STOCK SUBTRACTION</div><div style="margin-top:8px"><span style="background:#00C853;color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:800">📦 PACKAGE A: MY FARM</span> <span style="background:#FFD600;color:#111;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:800">🥚 PACKAGE B: EGGHUB MARKET</span> <span style="background:#fff;color:#111;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:800">✅ REAL STOCK</span></div></div>""", unsafe_allow_html=True)
-W("Demo: Farmer 0711111111 / 1234 | Buyer 0733333333 / 1234 | Admin admin123",13,"#BBBBBB")
+def get_stock(farm_id, farm_name):
+    rows=get("farm_stock",f"select=*&farm_id=eq.{farm_id}")
+    if rows: return rows[0]
+    # Create if not exists
+    post("farm_stock",{"farm_id":farm_id,"farm_name":farm_name,"hens":500,"egg_trays":0,"feed_kg":0,"feed_used_total":0,"eggs_total":0,"deaths_total":0})
+    rows=get("farm_stock",f"select=*&farm_id=eq.{farm_id}")
+    return rows[0] if rows else {"hens":0,"egg_trays":0,"feed_kg":0,"feed_used_total":0,"eggs_total":0,"deaths_total":0}
 
+def add_transaction(farm_id, farm_name, typ, cat, desc, amount, qty=0):
+    # typ: IN / OUT, amount positive for IN, negative for OUT in balance calc
+    # Get current balance
+    txs=get("farm_transactions",f"select=*&farm_id=eq.{farm_id}")
+    bal=sum(float(x.get("amount") or 0) if x.get("type")=="IN" else -float(x.get("amount") or 0) for x in txs)
+    new_bal=bal + (amount if typ=="IN" else -amount)
+    post("farm_transactions",{"farm_id":farm_id,"farm_name":farm_name,"trans_date":str(date.today()),"trans_time":now_time(),"type":typ,"category":cat,"description":desc,"amount":amount,"qty":qty,"balance_after":new_bal})
+    return new_bal
+
+st.markdown(f"""<div style="background-color:#000000;border:2px solid #FFC107;border-radius:16px;padding:12px;text-align:center;margin-bottom:10px"><div style="font-size:30px;font-weight:900;color:#FFC107">🥚 EGGHUB <span style="color:#FFFFFF">SA</span> + <span style="color:#00C853">CHICKENPRO</span> <span style="font-size:14px;background:#FF0000;color:#fff;padding:3px 8px;border-radius:10px">LIVE</span></div><div style="color:#FFFFFF;font-size:14px;font-weight:700">📅 {now_str()} &nbsp;|&nbsp; GROWTH + FEED + NUTRITION + MONEY + QUALITY &nbsp;•&nbsp; LIVE ON SUPABASE</div></div>""", unsafe_allow_html=True)
+
+if "farmer" not in st.session_state: st.session_state.farmer=None
+if "buyer" not in st.session_state: st.session_state.buyer=None
+if "is_admin" not in st.session_state: st.session_state.is_admin=False
 if st.session_state.farmer: menu=st.sidebar.selectbox("Menu",["Farmer Dashboard","Logout"])
 elif st.session_state.buyer: menu=st.sidebar.selectbox("Menu",["Buyer Dashboard","Logout"])
 else: menu=st.sidebar.selectbox("Menu",["Register Farmer","Register Buyer","Farmer Login","Buyer Login","Admin Login"])
-if menu=="Logout":
-    st.session_state.farmer=None; st.session_state.buyer=None; st.session_state.is_admin=False; st.rerun()
+if menu=="Logout": st.session_state.farmer=None; st.session_state.buyer=None; st.session_state.is_admin=False; st.rerun()
 
 if menu=="Register Farmer":
-    TITLE("🐔 Register as Egg Farmer - FREE")
-    BLUE_ALERT("1 Login = My Farm + EggHub Market. No token, no Supabase - Just register!")
+    TITLE("🐔 Register Farmer - LIVE")
+    YELLOW_ALERT("Pay R199 to get Token | WhatsApp 0761156354")
+    code=st.text_input("Invite Token").strip(); payref=st.text_input("Payment Reference").strip()
     fname=st.text_input("Farm Name"); owner=st.text_input("Owner Name"); phone=st.text_input("Phone"); area=st.selectbox("Area",["White River","Mbombela","Barberton","Nelspruit","Malelane","Hazyview","Sabie","Graskop","Other Mpumalanga","Gauteng","Limpopo"])
-    hens=st.number_input("How many hens to start?",min_value=10,value=500); breed=st.selectbox("Breed",["Brown - Lohmann","White - Leghorn","Mixed","Other"]); feed_start=st.number_input("Feed in stock now (kg)",min_value=0,value=200); pin=st.text_input("Create 4-digit PIN",type="password",max_chars=4)
+    hens=st.number_input("Hens to start",min_value=10,value=500); breed=st.selectbox("Breed",["Brown - Lohmann","White - Leghorn","Mixed","Other"]); feed0=st.number_input("Feed in stock now (kg)",min_value=0.0,value=200.0); pin=st.text_input("Create 4-digit PIN",type="password",max_chars=4)
     if st.button("Register Farmer",type="primary"):
-        if not fname or not phone or not pin: st.error("Fill Farm Name + Phone + PIN!")
+        if not code or not payref or not fname or not phone or not pin: st.error("Fill ALL!")
         else:
-            st.session_state.farmers.append({"name":fname,"owner":owner,"phone":phone,"area":area,"hens":hens,"breed":breed,"pin":pin,"rating":5,"warnings":0,"active":True})
-            st.session_state.farm_stock[fname]={"hens":hens,"egg_trays":0,"feed_kg":feed_start,"feed_used_total":0,"eggs_total":0,"deaths_total":0}
-            st.success(f"Welcome {fname}! Hens: {hens}, Feed: {feed_start}kg. Login now!")
+            toks=get("egg_tokens",f"select=*&code=eq.{code}")
+            if not toks: st.error("Token NOT FOUND")
+            elif toks[0].get("is_used"): st.error("Token USED!")
+            else:
+                ok=post("egg_farmers",{"name":fname,"owner":owner,"phone":phone,"area":area,"hens":hens,"breed":breed,"pin":hash_pin(pin),"is_active":True,"rating":5,"warnings":0})
+                if ok:
+                    patch("egg_tokens",f"code=eq.{code}",{"is_used":True,"used_by":fname})
+                    # Get farmer id
+                    fr=get("egg_farmers",f"select=*&phone=eq.{phone}")
+                    if fr: post("farm_stock",{"farm_id":fr[0].get("id"),"farm_name":fname,"hens":hens,"egg_trays":0,"feed_kg":feed0,"feed_used_total":0,"eggs_total":0,"deaths_total":0})
+                    st.success(f"Welcome {fname}! Hens {hens}, Feed {feed0}kg. Login now!")
+                else: st.error("Failed")
 if menu=="Register Buyer":
-    TITLE("🛒 Register as Buyer - FREE")
-    BLUE_ALERT("Spar, Spaza, Bakery, School - FREE. Pay only when you order.")
+    TITLE("🛒 Register Buyer - FREE")
+    BLUE_ALERT("Spar, Spaza, Bakery, School - FREE")
     bname=st.text_input("Business Name"); bowner=st.text_input("Contact Person"); bphone=st.text_input("Phone"); btype=st.selectbox("Buyer Type",["Spar / Shoprite / Retail","Spaza / Tuckshop","Bakery","School / Creche","Restaurant / Takeaway","Other"]); barea=st.text_input("Delivery Area"); bpin=st.text_input("Create 4-digit PIN",type="password",max_chars=4)
     if st.button("Register Buyer - FREE",type="primary"):
         if not bname or not bphone or not bpin: st.error("Fill ALL!")
-        else: st.session_state.buyers.append({"name":bname,"owner":bowner,"phone":bphone,"type":btype,"area":barea,"pin":bpin,"active":True}); st.success(f"Welcome {bname}! Login now.")
+        else:
+            ok=post("egg_buyers",{"name":bname,"owner":bowner,"phone":bphone,"type":btype,"area":barea,"pin":hash_pin(bpin),"is_active":True})
+            if ok: st.success(f"Welcome {bname}!")
+            else: st.error("Failed")
 if menu=="Farmer Login":
     TITLE("🐔 Farmer Login - 1 Login, 2 Packages")
-    BLUE_ALERT(f"Login | {now_str()} | Demo: 0711111111 / 1234")
+    BLUE_ALERT(f"Login | {now_str()}")
     phone=st.text_input("Phone"); pin=st.text_input("PIN",type="password")
     if st.button("Login",type="primary"):
-        found=None
-        for f in st.session_state.farmers:
-            if f["phone"]==phone and f["pin"]==pin: found=f; break
-        if not found: st.error("Wrong phone / PIN - Try Demo: 0711111111 / 1234")
-        else: st.session_state.farmer=found; st.rerun()
+        rows=get("egg_farmers",f"select=*&phone=eq.{phone}"); ok=None
+        for r in rows:
+            if check_pin(pin,r.get("pin")): ok=r; break
+        if not ok: st.error("Wrong phone / PIN")
+        elif ok.get("is_active")==False: st.error("BLOCKED")
+        else: st.session_state.farmer=ok; st.rerun()
 if menu=="Buyer Login":
     TITLE("🛒 Buyer Login")
-    BLUE_ALERT(f"Login | {now_str()} | Demo: 0733333333 / 1234")
+    BLUE_ALERT(f"Login | {now_str()}")
     phone=st.text_input("Phone"); pin=st.text_input("PIN",type="password")
     if st.button("Login",type="primary"):
-        found=None
-        for b in st.session_state.buyers:
-            if b["phone"]==phone and b["pin"]==pin: found=b; break
-        if not found: st.error("Wrong phone / PIN")
-        else: st.session_state.buyer=found; st.rerun()
+        rows=get("egg_buyers",f"select=*&phone=eq.{phone}"); ok=None
+        for r in rows:
+            if check_pin(pin,r.get("pin")): ok=r; break
+        if not ok: st.error("Wrong phone / PIN")
+        else: st.session_state.buyer=ok; st.rerun()
 if menu=="Admin Login":
     TITLE("👑 Admin - EggHub Boss")
-    W("Demo Password: admin123",14,"#FFD54F")
     pw=st.text_input("Admin Password",type="password")
     if st.button("Admin Login",type="primary"):
-        if pw=="admin123": st.session_state.is_admin=True; st.rerun()
-        else: st.error("Wrong - Demo: admin123")
+        if pw==ADMIN_PW: st.session_state.is_admin=True; st.rerun()
+        else: st.error("Wrong")
     if st.session_state.is_admin:
-        TITLE("💰 EGGHUB MONEY BOARD - ALL")
-        listings=st.session_state.listings; orders=st.session_state.orders
-        total_trays=sum(int(x["trays"]) for x in listings); total_sales=sum(float(x["total"]) for x in orders); commission=total_sales*5/55
-        today_orders=[x for x in orders if x["order_date"]==str(date.today())]; today_sales=sum(float(x["total"]) for x in today_orders)
-        # Real total stock across all farms
-        total_hens=sum(v["hens"] for v in st.session_state.farm_stock.values()); total_eggs=sum(v["egg_trays"] for v in st.session_state.farm_stock.values()); total_feed=sum(v["feed_kg"] for v in st.session_state.farm_stock.values())
+        TITLE("💰 EGGHUB MONEY BOARD - LIVE")
+        listings=get("egg_listings","select=*"); orders=get("egg_orders","select=*"); farmers=get("egg_farmers","select=*"); buyers=get("egg_buyers","select=*")
+        total_trays=sum(int(x.get("trays") or 0) for x in listings); total_sales=sum(float(x.get("total") or 0) for x in orders); comm=total_sales*5/55
+        today_orders=[x for x in orders if str(x.get("order_date"))==str(date.today())]; today_sales=sum(float(x.get("total") or 0) for x in today_orders)
+        stocks=get("farm_stock","select=*"); total_hens=sum(int(x.get("hens") or 0) for x in stocks); total_feed=sum(float(x.get("feed_kg") or 0) for x in stocks)
         c1,c2,c3,c4=st.columns(4)
         with c1: KPI("🥚 TRAYS LISTED",str(total_trays),"#FFC107","On market")
         with c2: KPI("💰 TOTAL SALES",f"R{total_sales:.2f}","#00C853","All time")
-        with c3: KPI("🐔 TOTAL HENS ALIVE",str(total_hens),"#00BCD4","Real")
-        with c4: KPI("🏆 YOUR COMMISSION",f"R{commission:.2f}","#FF6D00","R5/tray")
-        W(f"Real Totals: Egg Trays in Stock (all farms): {total_eggs} | Feed Left: {total_feed}kg | {now_str()}",14,"#FFFFFF")
+        with c3: KPI("🐔 TOTAL HENS",str(total_hens),"#00BCD4","Real LIVE")
+        with c4: KPI("🏆 COMMISSION",f"R{comm:.2f}","#FF6D00","R5/tray")
+        W(f"Feed Left All Farms: {total_feed}kg | {now_str()}",14,"#FFFFFF")
         TITLE("🗺️ LIVE STOCK BOARD")
         for l in listings:
-            if int(l["trays"])>0: CARD(f"<b>{l['farm']}</b> | {l['area']} | Grade: {l['grade']} | Trays: <b>{l['trays']}</b> | Buyer Price: R{l['buyer_price']}/tray | Date: {l['date']}")
-        TITLE("✅ QUALITY CHECKS")
-        for q in st.session_state.quality: CARD(f"Farm: {q['farm']} | Trays: {q['trays']} | Candle: {q['candle']} | Cracks: {q['cracks']}/10 | Weight: {q['weight']}g | Grade: {q['grade']} | Result: <b>{q['result']}</b>")
+            if int(l.get("trays") or 0)>0: CARD(f"<b>{l.get('farm_name')}</b> | {l.get('area')} | Grade: {l.get('grade')} | Trays: <b>{l.get('trays')}</b> | Buyer: R{l.get('buyer_price')}/tray")
         TITLE("📦 ALL ORDERS")
         for o in orders:
-            CARD(f"Order #{o['id']} | Buyer: {o['buyer']} | Farm: {o['farm']} | Trays: {o['trays']} | Total: R{o['total']} | Status: {o['status']}")
-            if st.button(f"Mark Delivered - Order {o['id']}",key=f"del_{o['id']}"): o["status"]="Delivered"; st.rerun()
-        TITLE("🏪 All Farmers - REAL STOCK")
-        for fname,stk in st.session_state.farm_stock.items(): CARD(f"<b>{fname}</b> | Hens Alive: <b>{stk['hens']}</b> | Egg Trays in Stock: <b>{stk['egg_trays']}</b> | Feed Left: <b>{stk['feed_kg']}kg</b> | Total Eggs Ever: {stk['eggs_total']} | Deaths: {stk['deaths_total']}")
+            CARD(f"Order #{o.get('id')} | Buyer: {o.get('buyer_name')} | Farm: {o.get('farm_name')} | Trays: {o.get('trays')} | Total: R{o.get('total')} | Status: {o.get('status')}")
+            if st.button(f"Mark Delivered - {o.get('id')}",key=f"del_{o.get('id')}"): patch("egg_orders",f"id=eq.{o.get('id')}",{"status":"Delivered"}); st.rerun()
+        TITLE("🎟️ Create Token - After R199")
+        nc=st.text_input("New Token",value="EGG001"); nt=st.text_input("Farm Name"); nph=st.text_input("Phone"); pc=st.checkbox("Confirm PAID R199")
+        if st.button("Create Token",type="primary"):
+            if not pc: st.error("Tick payment!")
+            else:
+                ok=post("egg_tokens",{"code":nc,"farm_name":nt,"phone":nph,"amount":199,"is_used":False,"used_by":nt})
+                if ok: st.success("Token "+nc+" created!"); st.rerun()
+                else: st.error("Failed")
 
-# ===== FARMER DASHBOARD - 1 LOGIN, 2 PACKAGES =====
+# ===== FARMER DASHBOARD - GROWTH + FEED + MONEY + MARKET =====
 if menu=="Farmer Dashboard" and st.session_state.farmer:
     f=st.session_state.farmer
-    stock=get_stock(f["name"])
-    TITLE(f"Welcome {f['name']} - 1 Login, 2 Packages 🐔🥚")
-    W(f"📅 {now_str()} | Farm: {f['name']} | Owner: {f['owner']} | Area: {f['area']} | Rating: {f['rating']}⭐",14,"#FFFFFF")
-    # DASHBOARDS ON TOP - REAL STOCK
-    my_listings=[x for x in st.session_state.listings if x["farm"]==f["name"]]; my_orders=[x for x in st.session_state.orders if x["farm"]==f["name"]]
-    listed_trays=sum(int(x["trays"]) for x in my_listings); my_sales=sum(float(x["total"]) for x in my_orders)
-    laying = (stock["egg_trays"]*30 / max(1,stock["hens"])*100) if stock["hens"]>0 else 0
+    fid=f.get("id"); stock=get_stock(fid, f.get("name"))
+    TITLE(f"Welcome {f.get('name')} - Farmer 🐔🥚 LIVE")
+    W(f"📅 {now_str()} | Farm: {f.get('name')} | Owner: {f.get('owner')} | Area: {f.get('area')} | Rating: {f.get('rating')}⭐",14,"#FFFFFF")
+    # LIVE DATA
+    daily=get("farm_daily",f"select=*&farm_id=eq.{fid}"); feeds=get("farm_feed",f"select=*&farm_id=eq.{fid}"); txs=get("farm_transactions",f"select=*&farm_id=eq.{fid}"); my_listings=get("egg_listings",f"select=*&farm_id=eq.{fid}"); my_orders=get("egg_orders",f"select=*&farm_name=eq.{f.get('name')}"); quals=get("egg_quality",f"select=*&farm_id=eq.{fid}")
+    hens=int(stock.get("hens") or 0); egg_trays=int(stock.get("egg_trays") or 0); feed_kg=float(stock.get("feed_kg") or 0)
+    # Growth calc - Last 7 days
+    last=daily[-1] if daily else None
+    last_eggs=int(last.get("eggs") or 0) if last else 0
+    laying = last_eggs / max(1,hens)*100 if hens>0 else 0
+    feed_used_last=float(last.get("feed_used") or 0) if last else 0
+    feed_per_hen = feed_used_last*1000 / max(1,hens) if hens>0 else 0  # grams
+    fcr = feed_used_last / max(1,last_eggs) if last_eggs>0 else 0  # kg per egg
+    mortality = int(stock.get("deaths_total") or 0) / max(1, int(f.get("hens") or 1))*100
+    # Money
+    income=sum(float(x.get("amount") or 0) for x in txs if x.get("type")=="IN"); expense=sum(float(x.get("amount") or 0) for x in txs if x.get("type")=="OUT"); profit=income-expense
+    today_inc=sum(float(x.get("amount") or 0) for x in txs if x.get("type")=="IN" and str(x.get("trans_date"))==str(date.today())); today_exp=sum(float(x.get("amount") or 0) for x in txs if x.get("type")=="OUT" and str(x.get("trans_date"))==str(date.today())); today_profit=today_inc-today_exp
+    # ===== 1. GROWTH DASHBOARDS ON TOP =====
+    TITLE("📊 GROWTH DASHBOARD - Helps You Grow Better")
     a,b,c,d=st.columns(4)
-    with a: KPI("🐔 HENS ALIVE",str(stock["hens"]),"#00BCD4",f"Real - Died: {stock['deaths_total']}")
-    with b: KPI("🥚 TRAYS IN STOCK",str(stock["egg_trays"]),"#FFC107",f"Real - Listed: {listed_trays} on market")
-    with c: KPI("🌾 FEED LEFT",f"{stock['feed_kg']}kg","#FF6D00",f"Used: {stock['feed_used_total']}kg")
-    with d: KPI("💰 MY SALES",f"R{my_sales:.2f}","#00C853","All time")
-    # LOW STOCK ALERTS - REAL
-    if stock["feed_kg"] < 50: YELLOW_ALERT(f"🚨 FEED LOW! Only {stock['feed_kg']}kg left! Buy feed NOW - Hens will stop laying!")
-    if stock["egg_trays"]==0: YELLOW_ALERT("⚠️ NO EGG TRAYS IN STOCK - Collect eggs in My Farm tab first, then List on EggHub!")
-    if stock["hens"]==0: RED_ALERT("❌ NO HENS LEFT - Buy new chicks!")
-    # GRAPHS BELOW DASHBOARDS
-    TITLE("📊 GRAPHS - See Your Farm")
-    if st.session_state.daily_log:
-        my_log=[x for x in st.session_state.daily_log if x["farm"]==f["name"]]
-        if my_log:
-            df=pd.DataFrame(my_log); SUBTITLE("Eggs Collected per Day"); st.bar_chart(df.groupby("date")["eggs"].sum()); SUBTITLE("Feed Used per Day (kg)"); st.bar_chart(df.groupby("date")["feed_used"].sum()); SUBTITLE("Deaths per Day"); st.bar_chart(df.groupby("date")["deaths"].sum())
-    else: W("No daily entries yet - Go to PACKAGE A: MY FARM and add today's entry!",14,"#FFFFFF")
-    # TABS - PACKAGE A + PACKAGE B
-    tabA,tab1,tab2,tab3,tab4=st.tabs(["📦 PACKAGE A: MY FARM","🥚 PACKAGE B: LIST EGGS","✅ QUALITY CHECK","📦 MY ORDERS","💰 PAYMENTS"])
+    with a: KPI("🥚 LAYING %",f"{laying:.1f}%","#00C853" if laying>=80 else "#FF6D00",f"Last: {last_eggs} eggs / {hens} hens")
+    with b: KPI("🌾 FEED / HEN",f"{feed_per_hen:.0f}g","#FFC107",f"Target: 110-120g | FCR: {fcr:.3f}kg/egg")
+    with c: KPI("💀 MORTALITY",f"{mortality:.1f}%","#00C853" if mortality<1 else "#FF5252",f"Deaths: {stock.get('deaths_total')}")
+    with d: KPI("💰 PROFIT TODAY",f"R{today_profit:.2f}","#00C853" if today_profit>=0 else "#FF5252",f"In: R{today_inc:.0f} - Out: R{today_exp:.0f}")
+    # Growth advice - PRO logic
+    if laying>=85: GREEN_ALERT(f"✅ EXCELLENT Laying {laying:.1f}%! Hens happy. Keep feed + water + light same.")
+    elif laying>=70: YELLOW_ALERT(f"⚠️ Laying {laying:.1f}% - Check: Feed protein 18%? Water clean? Light 16hrs? Calcium?")
+    elif laying>0: RED_ALERT(f"❌ LOW Laying {laying:.1f}%! Check sickness, cold, stress, feed quality, water!")
+    if feed_per_hen>130: YELLOW_ALERT(f"⚠️ Feed per hen {feed_per_hen:.0f}g TOO HIGH - You are wasting feed! Target 115g. Check spillage.")
+    if feed_per_hen>0 and feed_per_hen<90: YELLOW_ALERT(f"⚠️ Feed per hen {feed_per_hen:.0f}g TOO LOW - Hens hungry! Laying will drop! Give more feed.")
+    if feed_kg<50: YELLOW_ALERT(f"🚨 FEED LOW! Only {feed_kg}kg left! Buy feed NOW!")
+    # ===== 2. GRAPHS BELOW DASHBOARDS =====
+    TITLE("📈 GRAPHS - Below Dashboards")
+    if daily:
+        df=pd.DataFrame(daily)
+        SUBTITLE("Eggs per Day - Are hens laying more?"); st.bar_chart(df.groupby("entry_date")["eggs"].sum())
+        SUBTITLE("Feed Used per Day (kg) - Are you wasting feed?"); st.bar_chart(df.groupby("entry_date")["feed_used"].sum())
+        SUBTITLE("Deaths per Day - Are hens dying?"); st.bar_chart(df.groupby("entry_date")["deaths"].sum())
+    if txs:
+        tdf=pd.DataFrame(txs); SUBTITLE("Money: IN vs OUT per Day"); st.bar_chart(tdf.groupby(["trans_date","type"])["amount"].sum().unstack(fill_value=0))
+    # Real stock KPIs
+    e,f2,g,h=st.columns(4)
+    with e: KPI("🐔 HENS ALIVE",str(hens),"#00BCD4",f"Started: {f.get('hens')}")
+    with f2: KPI("🥚 TRAYS IN STOCK",str(egg_trays),"#FFC107","Real")
+    with g: KPI("🌾 FEED LEFT",f"{feed_kg:.0f}kg","#FF6D00","Real")
+    with h: KPI("💰 PROFIT ALL TIME",f"R{profit:.2f}","#00C853" if profit>=0 else "#FF5252",f"In R{income:.0f} - Out R{expense:.0f}")
+    tabA,tabB,tabC,tabD,tabE,tabF=st.tabs(["📦 A: MY FARM - Daily","🌾 B: FEED + NUTRITION","💰 C: MONEY - Ledger","🥚 D: LIST EGGS - Market","✅ E: QUALITY CHECK","📦 F: MY ORDERS"])
     with tabA:
-        TITLE("📦 PACKAGE A: MY FARM (ChickenPro) - Daily Entry - REAL SUBTRACTION")
-        BLUE_ALERT("This is your farm. Every entry SUBTRACTS / ADDS real stock. No fake numbers!")
-        W(f"Current REAL Stock: Hens: {stock['hens']} | Egg Trays: {stock['egg_trays']} | Feed: {stock['feed_kg']}kg | {now_str()}",15,"#FFFFFF",True)
-        # DAILY ENTRY
-        SUBTITLE("1. Today's Entry - Do This Every Morning")
-        eggs_today=st.number_input("🥚 Eggs Collected Today (eggs, not trays)",min_value=0,value=450)
-        feed_used=st.number_input("🌾 Feed Used Today (kg)",min_value=0.0,value=60.0)
-        deaths=st.number_input("💀 Hens Died Today",min_value=0,value=0)
-        feed_bought=st.number_input("🛒 Feed Bought Today (kg) - Adds to stock",min_value=0.0,value=0.0)
-        new_hens=st.number_input("🐥 New Chicks / Hens Bought Today",min_value=0,value=0)
-        # Preview real math
-        new_trays = eggs_today//30
-        preview_hens = stock["hens"] - deaths + new_hens
-        preview_feed = stock["feed_kg"] - feed_used + feed_bought
-        preview_trays = stock["egg_trays"] + new_trays
-        W(f"Preview REAL Math: Hens {stock['hens']} - {deaths} + {new_hens} = **{preview_hens}** | Feed {stock['feed_kg']}kg - {feed_used}kg + {feed_bought}kg = **{preview_feed}kg** | Trays {stock['egg_trays']} + {new_trays} (from {eggs_today} eggs) = **{preview_trays} trays**",14,"#FFD54F")
-        if preview_feed < 0: RED_ALERT("❌ NOT ENOUGH FEED! You only have "+str(stock["feed_kg"])+"kg. Buy feed first or use less.")
-        if preview_hens < 0: RED_ALERT("❌ Deaths more than hens! Check number.")
-        if st.button("✅ SAVE DAILY ENTRY - Update REAL Stock",type="primary"):
-            if preview_feed < 0: st.error("Not enough feed! Buy feed first.")
-            elif preview_hens < 0: st.error("Deaths cannot be more than hens!")
+        TITLE("📦 PACKAGE A: MY FARM - Daily Entry - REAL + DATE TRACKER")
+        BLUE_ALERT(f"Current REAL: Hens {hens} | Trays {egg_trays} | Feed {feed_kg}kg | {now_str()}")
+        SUBTITLE("1. Today's Entry")
+        eggs_today=st.number_input("🥚 Eggs Collected Today (eggs)",min_value=0,value=450); feed_used=st.number_input("🌾 Feed Used Today (kg)",min_value=0.0,value=60.0); water=st.number_input("💧 Water Used Today (litres)",min_value=0.0,value=120.0); deaths=st.number_input("💀 Hens Died Today",min_value=0,value=0); feed_bought=st.number_input("🛒 Feed Bought Today (kg)",min_value=0.0,value=0.0); feed_cost=st.number_input("💰 Feed Cost Today (R) - If bought",min_value=0.0,value=0.0); new_hens=st.number_input("🐥 New Hens Bought",min_value=0,value=0); new_hens_cost=st.number_input("💰 New Hens Cost (R)",min_value=0.0,value=0.0)
+        new_trays=eggs_today//30; ph=hens-deaths+new_hens; pf=feed_kg-feed_used+feed_bought; pt=egg_trays+new_trays
+        W(f"Preview REAL: Hens {hens}-{deaths}+{new_hens}={ph} | Feed {feed_kg}-{feed_used}+{feed_bought}={pf}kg | Trays {egg_trays}+{new_trays}={pt}",14,"#FFD54F")
+        if st.button("✅ SAVE DAILY ENTRY - Update REAL Stock + Money",type="primary"):
+            if pf<0: st.error("Not enough feed!")
+            elif ph<0: st.error("Deaths > hens!")
             else:
-                stock["hens"]=preview_hens; stock["feed_kg"]=preview_feed; stock["egg_trays"]=preview_trays; stock["feed_used_total"]+=feed_used; stock["eggs_total"]+=eggs_today; stock["deaths_total"]+=deaths
-                st.session_state.daily_log.append({"farm":f["name"],"date":str(date.today()),"eggs":eggs_today,"trays":new_trays,"feed_used":feed_used,"feed_bought":feed_bought,"deaths":deaths,"hens_left":preview_hens,"feed_left":preview_feed,"egg_trays_left":preview_trays})
-                # Update farmer hens record too
-                for ff in st.session_state.farmers:
-                    if ff["name"]==f["name"]: ff["hens"]=preview_hens
-                st.success(f"Saved! Hens: {preview_hens}, Feed: {preview_feed}kg, Trays: {preview_trays}. Stock is REAL now!"); st.rerun()
-        SUBTITLE("2. My Daily Log - History")
-        my_log=[x for x in st.session_state.daily_log if x["farm"]==f["name"]]
-        for lg in reversed(my_log[-10:]): CARD(f"{lg['date']} | Eggs: {lg['eggs']} ({lg['trays']} trays) | Feed Used: {lg['feed_used']}kg | Deaths: {lg['deaths']} | Hens Left: {lg['hens_left']} | Feed Left: {lg['feed_left']}kg | Trays Left: {lg['egg_trays_left']}")
-        SUBTITLE("3. Laying % - Are Hens Laying Well?")
-        if stock["hens"]>0:
-            # Laying % from last entry or estimate
-            last_eggs = my_log[-1]["eggs"] if my_log else 0
-            laying_pct = last_eggs / max(1,stock["hens"])*100
-            W(f"Last Entry: {last_eggs} eggs / {stock['hens']} hens = **{laying_pct:.1f}% Laying**",16,"#FFFFFF",True)
-            if laying_pct >= 85: GREEN_ALERT(f"✅ EXCELLENT! {laying_pct:.1f}% Laying - Hens are happy!")
-            elif laying_pct >= 70: YELLOW_ALERT(f"⚠️ OK - {laying_pct:.1f}% Laying - Check feed / water / light")
-            elif laying_pct>0: RED_ALERT(f"❌ LOW! {laying_pct:.1f}% Laying - Check sickness, feed, cold, stress!")
-            else: W("No entry yet - Add today's entry above.",14,"#FFFFFF")
-    with tab1:
-        TITLE("🥚 PACKAGE B: LIST EGGS on EggHub Market")
-        BLUE_ALERT(f"Your REAL Egg Trays in Stock: {stock['egg_trays']} trays. You can only list what you HAVE. Listing SUBTRACTS from stock (reserves for buyer).")
-        if stock["egg_trays"]==0:
-            RED_ALERT("❌ You have 0 trays in stock! Go to PACKAGE A: MY FARM, add eggs collected today, then come back here!")
+                ok=post("farm_daily",{"farm_id":fid,"farm_name":f.get("name"),"entry_date":str(date.today()),"eggs":eggs_today,"trays":new_trays,"feed_used":feed_used,"feed_bought":feed_bought,"deaths":deaths,"hens_left":ph,"feed_left":pf,"egg_trays_left":pt,"water_litres":water,"notes":f"Daily {now_time()}"})
+                patch("farm_stock",f"farm_id=eq.{fid}",{"hens":ph,"egg_trays":pt,"feed_kg":pf,"feed_used_total":float(stock.get("feed_used_total") or 0)+feed_used,"eggs_total":int(stock.get("eggs_total") or 0)+eggs_today,"deaths_total":int(stock.get("deaths_total") or 0)+deaths})
+                if feed_bought>0 and feed_cost>0: add_transaction(fid,f.get("name"),"OUT","Feed",f"Feed bought {feed_bought}kg on {date.today()} {now_time()}",feed_cost,feed_bought)
+                if new_hens>0 and new_hens_cost>0: add_transaction(fid,f.get("name"),"OUT","Chicks",f"New hens {new_hens} on {date.today()} {now_time()}",new_hens_cost,new_hens)
+                if ok: st.success(f"Saved! Hens {ph}, Feed {pf}kg, Trays {pt}. Date: {date.today()} {now_time()}"); st.rerun()
+                else: st.error("Save failed")
+        SUBTITLE("2. My Daily Log - With Date Tracker")
+        for lg in reversed(daily[-10:]): CARD(f"{lg.get('entry_date')} | Eggs: {lg.get('eggs')} ({lg.get('trays')} trays) | Feed: {lg.get('feed_used')}kg | Water: {lg.get('water_litres')}L | Deaths: {lg.get('deaths')} | Hens Left: {lg.get('hens_left')} | Feed Left: {lg.get('feed_left')}kg | Trays Left: {lg.get('egg_trays_left')} | Added: {str(lg.get('created_at'))[:19]}")
+        # PDF for Daily
+        rows=""
+        for lg in daily: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('entry_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('eggs')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('feed_used')}kg</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('deaths')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('hens_left')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('egg_trays_left')}</td></tr>"
+        hc=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">📦 {f.get('name')} - DAILY LOG</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}<br>Hens: {hens} | Trays: {egg_trays} | Feed: {feed_kg}kg</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Eggs</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Feed</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Deaths</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Hens Left</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays Left</th></tr>{rows}</table><p style="text-align:center;color:#000">{COPYRIGHT}</p></div>"""
+        print_pdf("Daily Log",hc,"daily_pdf","🖨️ PRINT DAILY LOG - PDF + DATE")
+    with tabB:
+        TITLE("🌾 FEED + NUTRITION - What Hens Eat = How Many Eggs")
+        BLUE_ALERT("Target for Layers: Protein 17-18%, Calcium 3.5-4%, Feed 115g/hen/day, Water 200ml/hen/day, Light 16hrs. If you give less, laying drops!")
+        SUBTITLE("Add Feed / Nutrition Entry")
+        ftype=st.selectbox("Feed Type",["Layer Mash","Layer Pellets","Grower","Starter","Mixed / Other"]); fkg=st.number_input("Feed Kg Bought / Given",min_value=0.0,value=60.0); prot=st.number_input("Protein %",min_value=0.0,value=18.0); calc=st.number_input("Calcium %",min_value=0.0,value=3.5); water2=st.number_input("Water Litres Today",min_value=0.0,value=120.0); vit=st.selectbox("Vitamins / Supplements",["None","Vitamin A+D+E","Calcium + D3","Electrolytes","Antibiotics (if sick)","Other"]); fcost=st.number_input("Feed Cost (R)",min_value=0.0,value=900.0); supplier=st.text_input("Supplier"); notes=st.text_input("Notes - e.g. Hens not eating, feed dusty")
+        # Nutrition advice
+        if prot<17: YELLOW_ALERT(f"⚠️ Protein {prot}% TOO LOW! Layers need 17-18%. Low protein = Small eggs + Low laying!")
+        if calc<3.0: YELLOW_ALERT(f"⚠️ Calcium {calc}% TOO LOW! Hens need 3.5%. Low calcium = Soft shells + Cracked eggs! Give oyster shell!")
+        if water2 < hens*0.15: YELLOW_ALERT(f"⚠️ Water {water2}L TOO LOW! {hens} hens need {hens*0.2:.0f}L/day. No water = No eggs!")
+        if st.button("✅ SAVE FEED + NUTRITION + Add to Money",type="primary"):
+            ok=post("farm_feed",{"farm_id":fid,"farm_name":f.get("name"),"feed_date":str(date.today()),"feed_type":ftype,"feed_kg":fkg,"protein_pct":prot,"calcium_pct":calc,"water_litres":water2,"vitamins":vit,"cost":fcost,"supplier":supplier,"notes":notes})
+            if fcost>0: add_transaction(fid,f.get("name"),"OUT","Feed",f"Feed {ftype} {fkg}kg Protein {prot}% Calcium {calc}% on {date.today()} {now_time()}",fcost,fkg)
+            if ok: st.success(f"Saved Feed! {fkg}kg, Protein {prot}%, Calcium {calc}%, Cost R{fcost}. Date: {date.today()} {now_time()}"); st.rerun()
+            else: st.error("Save failed")
+        SUBTITLE("Feed History - With Date Tracker")
+        for fd in reversed(feeds[-10:]): CARD(f"{fd.get('feed_date')} | {fd.get('feed_type')} | {fd.get('feed_kg')}kg | Protein {fd.get('protein_pct')}% | Calcium {fd.get('calcium_pct')}% | Water {fd.get('water_litres')}L | Vit: {fd.get('vitamins')} | Cost R{fd.get('cost')} | Supplier: {fd.get('supplier')} | Added: {str(fd.get('created_at'))[:19]}")
+        # Feed PDF
+        rows=""
+        for fd in feeds: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{fd.get('feed_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{fd.get('feed_type')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{fd.get('feed_kg')}kg</td><td style='border:1px solid #000;padding:6px;color:#000'>{fd.get('protein_pct')}%</td><td style='border:1px solid #000;padding:6px;color:#000'>{fd.get('calcium_pct')}%</td><td style='border:1px solid #000;padding:6px;color:#000'>R{fd.get('cost')}</td></tr>"
+        hc2=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🌾 {f.get('name')} - FEED + NUTRITION REPORT</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}<br>Target: Protein 17-18%, Calcium 3.5%, Feed 115g/hen/day</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Feed Type</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Kg</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Protein</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Calcium</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Cost</th></tr>{rows}</table><p style="text-align:center;color:#000">{COPYRIGHT}</p></div>"""
+        print_pdf("Feed Report",hc2,"feed_pdf","🖨️ PRINT FEED + NUTRITION - PDF + DATE")
+    with tabC:
+        TITLE("💰 MONEY - Every Transaction, Makes Sense")
+        BLUE_ALERT("Every IN and OUT is logged with Date + Time. Profit = IN - OUT. No fake money!")
+        a1,b1,c1=st.columns(3)
+        with a1: BIG("💰 TOTAL IN",f"R{income:.2f}","#00C853")
+        with b1: BIG("💸 TOTAL OUT",f"R{expense:.2f}","#FF5252")
+        with c1: BIG("🏆 PROFIT",f"R{profit:.2f}","#00C853" if profit>=0 else "#FF5252")
+        W(f"Today: IN R{today_inc:.2f} - OUT R{today_exp:.2f} = PROFIT R{today_profit:.2f} | {now_str()}",15,"#FFFFFF",True)
+        SUBTITLE("Add Transaction Manually")
+        ttype=st.selectbox("Type",["OUT - Expense","IN - Income"]); cat=st.selectbox("Category",["Feed","Medicine / Vaccine","Chicks","Transport","Egg Sales","Chicken Sales","Labour","Other"]); desc=st.text_input("Description - e.g. Sold 10 trays to Spar"); amt=st.number_input("Amount (R)",min_value=0.0,value=500.0); qty=st.number_input("Qty (if any)",min_value=0.0,value=0.0)
+        if st.button("✅ SAVE TRANSACTION",type="primary"):
+            typ="IN" if "IN" in ttype else "OUT"
+            bal=add_transaction(fid,f.get("name"),typ,cat,desc,amt,qty)
+            st.success(f"Saved! {typ} {cat} R{amt}. New Balance: R{bal:.2f}. Date: {date.today()} {now_time()}"); st.rerun()
+        SUBTITLE("Money Ledger - With Date + Time Tracker")
+        for tx in reversed(txs[-20:]):
+            col = "#69F0AE" if tx.get("type")=="IN" else "#FF8A80"
+            CARD(f"{tx.get('trans_date')} {tx.get('trans_time')} | <b style='color:{col}'>{tx.get('type')}</b> | {tx.get('category')} | {tx.get('description')} | Amount: R{tx.get('amount')} | Balance After: R{tx.get('balance_after')} | Added: {str(tx.get('created_at'))[:19]}")
+        rows=""
+        for tx in txs: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{tx.get('trans_date')} {tx.get('trans_time')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{tx.get('type')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{tx.get('category')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{tx.get('description')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{tx.get('amount')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{tx.get('balance_after')}</td></tr>"
+        hc3=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">💰 {f.get('name')} - MONEY LEDGER</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}</p><p style="color:#000"><b>IN:</b> R{income:.2f} | <b>OUT:</b> R{expense:.2f} | <b>PROFIT:</b> R{profit:.2f}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date + Time</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Type</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Category</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Description</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Amount</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Balance</th></tr>{rows}</table><p style="text-align:center;color:#000">{COPYRIGHT}</p></div>"""
+        print_pdf("Money Ledger",hc3,"money_pdf","🖨️ PRINT MONEY LEDGER - PDF + DATE")
+    with tabD:
+        TITLE("🥚 LIST EGGS on EggHub Market - REAL Subtraction")
+        BLUE_ALERT(f"REAL Stock: {egg_trays} trays. Listing SUBTRACTS from stock.")
+        if egg_trays==0: RED_ALERT("❌ 0 trays! Go to MY FARM, add eggs first!")
         else:
-            trays=st.number_input("How many trays to list? (Max: "+str(stock["egg_trays"])+")",min_value=1,value=min(10,stock["egg_trays"]))
-            grade=st.selectbox("Grade / Size",["Large","Medium","Extra Large","Small","Mixed"])
-            price=st.number_input("Your Price per Tray (You get this) - R",min_value=30.0,value=50.0,step=1.0); buyer_price=price+5
-            W(f"Buyer will pay: R{buyer_price:.2f}/tray (You get R{price:.2f} + EggHub R5) | After listing, your stock will be: {stock['egg_trays'] - trays} trays left",14,"#FFD54F")
-            coll_date=st.date_input("Collection Date",value=date.today())
-            if st.button("✅ LIST MY EGGS - Reserve from REAL Stock",type="primary"):
-                if trays > stock["egg_trays"]: st.error(f"❌ You only have {stock['egg_trays']} trays! Go collect more in PACKAGE A first!")
+            trays=st.number_input("How many trays to list? (Max "+str(egg_trays)+")",min_value=1,value=min(10,egg_trays)); grade=st.selectbox("Grade",["Large","Medium","Extra Large","Small","Mixed"]); price=st.number_input("Your Price per Tray",min_value=30.0,value=50.0); buyer_price=price+5
+            W(f"Buyer pays R{buyer_price:.2f} | You get R{price:.2f} + EggHub R5 | After: {egg_trays-trays} trays left",14,"#FFD54F")
+            coll=st.date_input("Collection Date",value=date.today())
+            if st.button("✅ LIST EGGS - Reserve REAL Stock",type="primary"):
+                if trays>egg_trays: st.error(f"Only {egg_trays} trays!")
                 else:
-                    stock["egg_trays"] -= trays  # REAL SUBTRACTION - Reserve
-                    st.session_state.listings.append({"farm":f["name"],"area":f["area"],"trays":trays,"grade":grade,"farmer_price":price,"buyer_price":buyer_price,"date":str(coll_date),"status":"Available"})
-                    st.success(f"Listed! {trays} trays reserved. Your stock now: {stock['egg_trays']} trays left. Buyers can see you!"); st.rerun()
-        TITLE("My Listings on Market")
-        for l in my_listings: CARD(f"{l['date']} | {l['trays']} trays | Grade: {l['grade']} | Price: R{l['farmer_price']} | Buyer Price: R{l['buyer_price']} | Status: {l['status']}")
-    with tab2:
+                    patch("farm_stock",f"farm_id=eq.{fid}",{"egg_trays":egg_trays-trays})
+                    post("egg_listings",{"farm_id":fid,"farm_name":f.get("name"),"area":f.get("area"),"trays":trays,"grade":grade,"price_per_tray":price,"buyer_price":buyer_price,"listing_date":str(coll),"status":"Available"})
+                    st.success(f"Listed {trays} trays. Stock now {egg_trays-trays}."); st.rerun()
+        TITLE("My Listings")
+        for l in my_listings: CARD(f"{l.get('listing_date')} | {l.get('trays')} trays | Grade: {l.get('grade')} | Price: R{l.get('price_per_tray')} | Buyer: R{l.get('buyer_price')} | Status: {l.get('status')} | Added: {str(l.get('created_at'))[:19]}")
+        rows=""
+        for l in my_listings: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{l.get('listing_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{l.get('trays')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{l.get('grade')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{l.get('price_per_tray')}</td></tr>"
+        hc4=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🥚 {f.get('name')} - LISTINGS</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Grade</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Price</th></tr>{rows}</table></div>"""
+        print_pdf("Listings",hc4,"list_pdf","🖨️ PRINT LISTINGS - PDF + DATE")
+    with tabE:
         TITLE("✅ QUALITY CHECK - Before Delivery")
-        YELLOW_ALERT("Check 10 eggs per tray: Candle + Weigh + Look + Smell. 9/10 pass = PASS.")
-        W("How to Candle: Dark room, torch through egg. Good = Clear, small air cell. Bad = Dark spots, big air cell, cracks glow.",14,"#FFFFFF")
-        qc_trays=st.number_input("Trays to Check",min_value=1,value=10); sample=st.number_input("How many eggs checked? (Sample)",min_value=1,value=10); cracks=st.number_input("How many cracked?",min_value=0,value=0); dirty=st.number_input("How many dirty / bloody?",min_value=0,value=0); avg_w=st.number_input("Average Weight (g)",min_value=30.0,value=62.0); candle=st.selectbox("Candling Result",["Clear - Good","Some dark spots","Many dark spots - Rotten"]); grade2=grade_from_weight(avg_w)
-        W(f"Auto Grade from {avg_w}g = **{grade2}**",16,"#FFD54F",True)
-        passed = (sample - cracks - dirty) >= 9 and candle=="Clear - Good"
+        YELLOW_ALERT("Check 10 eggs: Candle + Weigh + Look + Smell. 9/10 pass = PASS.")
+        qc_trays=st.number_input("Trays to Check",min_value=1,value=10); sample=st.number_input("Sample Checked",min_value=1,value=10); cracks=st.number_input("Cracked",min_value=0,value=0); dirty=st.number_input("Dirty / Bloody",min_value=0,value=0); avg_w=st.number_input("Avg Weight (g)",min_value=30.0,value=62.0); candle=st.selectbox("Candling",["Clear - Good","Some dark spots","Many dark spots - Rotten"]); grade2=grade_from_weight(avg_w)
+        W(f"Auto Grade: {grade2}",16,"#FFD54F",True)
+        passed=(sample-cracks-dirty)>=9 and candle=="Clear - Good"
         if st.button("✅ SUBMIT QUALITY CHECK",type="primary"):
-            result="PASS" if passed else "FAIL"
-            st.session_state.quality.append({"farm":f["name"],"trays":qc_trays,"sample":sample,"cracks":cracks,"dirty":dirty,"weight":avg_w,"grade":grade2,"candle":candle,"result":result,"date":str(date.today())})
-            if result=="PASS": GREEN_ALERT(f"✅ PASS! Grade: {grade2}. You can deliver!")
-            else: RED_ALERT(f"❌ FAIL! Cracks: {cracks}, Dirty: {dirty}, Candle: {candle}. Don't deliver!")
-            st.rerun()
-        TITLE("My Quality History")
-        quals=[x for x in st.session_state.quality if x["farm"]==f["name"]]
-        for q in quals: CARD(f"{q['date']} | Trays: {q['trays']} | Cracks: {q['cracks']}/10 | Weight: {q['weight']}g | Grade: {q['grade']} | Result: **{q['result']}**")
-    with tab3:
-        TITLE("📦 MY ORDERS - Who Ordered My Eggs?")
-        for o in my_orders: CARD(f"Order #{o['id']} | Buyer: {o['buyer']} | Trays: {o['trays']} | Total for you: R{float(o['total'])*50/55:.2f} (EggHub R5/tray) | Date: {o['order_date']} | Status: {o['status']}")
-    with tab4:
-        TITLE("💰 MY PAYMENTS")
-        W(f"Total Sales (Gross): R{my_sales:.2f} | Your Share: R{my_sales*50/55:.2f} | EggHub: R{my_sales*5/55:.2f}",15,"#FFFFFF")
-        W("Payments every Wednesday by EggHub.",14,"#FFFFFF")
-    st.divider(); TITLE("🖨️ PRINT CENTRE - Farmer")
-    rows=""
-    for lg in [x for x in st.session_state.daily_log if x["farm"]==f["name"]]: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{lg['date']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg['eggs']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg['feed_used']}kg</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg['deaths']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg['hens_left']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg['egg_trays_left']}</td></tr>"
-    hc=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🥚 {f['name']} - FARMER REPORT</h2><p style="text-align:center;color:#000"><b>Date & Time:</b> {now_str()}<br>Owner: {f['owner']} | Area: {f['area']}</p><p style="color:#000"><b>REAL STOCK NOW:</b> Hens: {stock['hens']} | Trays: {stock['egg_trays']} | Feed: {stock['feed_kg']}kg | Sales: R{my_sales:.2f}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Eggs</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Feed Used</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Deaths</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Hens Left</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays Left</th></tr>{rows}</table><p style="text-align:center;color:#000">© 2026 EggHub SA by Sbusiso Malambe</p></div>"""
-    print_generic("Farmer Report",hc,"farmer_rep","🖨️ PRINT MY FARMER REPORT - PDF")
+            res="PASS" if passed else "FAIL"
+            ok=post("egg_quality",{"farm_id":fid,"farm_name":f.get("name"),"trays":qc_trays,"sample_checked":sample,"cracks":cracks,"dirty":dirty,"avg_weight":avg_w,"grade":grade2,"candle_result":candle,"result":res,"check_date":str(date.today())})
+            if ok:
+                if res=="PASS": GREEN_ALERT(f"✅ PASS! Grade {grade2}")
+                else: RED_ALERT(f"❌ FAIL! Don't deliver!")
+                st.rerun()
+            else: st.error("Failed")
+        TITLE("Quality History + Date Tracker")
+        for q in quals: CARD(f"{q.get('check_date')} | Trays: {q.get('trays')} | Cracks: {q.get('cracks')}/10 | Weight: {q.get('avg_weight')}g | Grade: {q.get('grade')} | Result: **{q.get('result')}** | Added: {str(q.get('created_at'))[:19]}")
+        rows=""
+        for q in quals: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{q.get('check_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{q.get('trays')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{q.get('cracks')}/10</td><td style='border:1px solid #000;padding:6px;color:#000'>{q.get('avg_weight')}g</td><td style='border:1px solid #000;padding:6px;color:#000'>{q.get('result')}</td></tr>"
+        hc5=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">✅ {f.get('name')} - QUALITY REPORT</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Cracks</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Weight</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Result</th></tr>{rows}</table></div>"""
+        print_pdf("Quality",hc5,"qual_pdf","🖨️ PRINT QUALITY - PDF + DATE")
+    with tabF:
+        TITLE("📦 MY ORDERS")
+        for o in my_orders:
+            CARD(f"Order #{o.get('id')} | Buyer: {o.get('buyer_name')} | Trays: {o.get('trays')} | Total for you: R{float(o.get('total') or 0)*50/55:.2f} | Date: {o.get('order_date')} | Status: {o.get('status')}")
+            if o.get("status")!="Paid":
+                if st.button(f"✅ Confirm Payment Received - Order {o.get('id')}",key=f"pay_{o.get('id')}"):
+                    patch("egg_orders",f"id=eq.{o.get('id')}",{"status":"Paid"})
+                    add_transaction(fid,f.get("name"),"IN","Egg Sales",f"EggHub Order #{o.get('id')} Buyer {o.get('buyer_name')} {o.get('trays')} trays on {date.today()} {now_time()}",float(o.get("total") or 0)*50/55,o.get("trays"))
+                    st.success("Payment confirmed! Added to Money Ledger!"); st.rerun()
+        rows=""
+        for o in my_orders: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('order_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('buyer_name')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('trays')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{o.get('total')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('status')}</td></tr>"
+        hc6=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">📦 {f.get('name')} - ORDERS</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Buyer</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Total</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Status</th></tr>{rows}</table></div>"""
+        print_pdf("Orders",hc6,"orders_pdf","🖨️ PRINT ORDERS - PDF + DATE")
+    # BOTTOM PRINT CENTRE - FULL FARM REPORT
+    st.divider(); TITLE("🖨️ PRINT CENTRE - Full Farm Report (All Data)")
+    all_rows=""
+    for lg in daily: all_rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('entry_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('eggs')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('feed_used')}kg</td><td style='border:1px solid #000;padding:6px;color:#000'>{lg.get('deaths')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{profit:.2f}</td></tr>"
+    full_hc=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🥚 {f.get('name')} - FULL FARM REPORT</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}<br>Owner: {f.get('owner')} | Area: {f.get('area')} | Hens: {hens} | Trays: {egg_trays} | Feed: {feed_kg}kg<br><b>Laying:</b> {laying:.1f}% | <b>Feed/Hen:</b> {feed_per_hen:.0f}g | <b>Mortality:</b> {mortality:.1f}% | <b>Profit:</b> R{profit:.2f} (IN R{income:.2f} - OUT R{expense:.2f})</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Eggs</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Feed</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Deaths</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Profit</th></tr>{all_rows}</table><p style="text-align:center;color:#000">{COPYRIGHT}</p></div>"""
+    print_pdf("Full Report",full_hc,"full_pdf","🖨️ PRINT FULL FARM REPORT - ALL DATA - PDF + DATE")
 
 if menu=="Buyer Dashboard" and st.session_state.buyer:
     b=st.session_state.buyer
-    TITLE(f"Welcome {b['name']} - Buyer 🛒")
-    W(f"📅 {now_str()} | Business: {b['name']} | Type: {b['type']} | Area: {b['area']}",14,"#FFFFFF")
-    listings=st.session_state.listings; my_orders=[x for x in st.session_state.orders if x["buyer"]==b["name"]]
-    avail=[x for x in listings if x["status"]=="Available" and int(x["trays"])>0]; total_avail=sum(int(x["trays"]) for x in avail); my_total=sum(float(x["total"]) for x in my_orders)
+    TITLE(f"Welcome {b.get('name')} - Buyer 🛒 LIVE")
+    W(f"📅 {now_str()} | {b.get('name')} | {b.get('type')} | {b.get('area')}",14,"#FFFFFF")
+    listings=get("egg_listings","select=*"); my_orders=get("egg_orders",f"select=*&buyer_name=eq.{b.get('name')}")
+    avail=[x for x in listings if x.get("status")=="Available" and int(x.get("trays") or 0)>0]; total_avail=sum(int(x.get("trays") or 0) for x in avail); my_total=sum(float(x.get("total") or 0) for x in my_orders)
     a,b2,c=st.columns(3)
-    with a: KPI("🥚 TRAYS AVAILABLE",str(total_avail),"#FFC107","Real - On market")
+    with a: KPI("🥚 TRAYS AVAILABLE",str(total_avail),"#FFC107","LIVE")
     with b2: KPI("📦 MY ORDERS",str(len(my_orders)),"#FF6D00","All time")
     with c: KPI("💰 MY SPEND",f"R{my_total:.2f}","#00C853","All time")
-    TITLE("📊 GRAPHS - Egg Availability")
+    TITLE("📊 GRAPHS - Availability")
     if avail:
-        df=pd.DataFrame(avail); SUBTITLE("Trays Available by Area"); st.bar_chart(df.groupby("area")["trays"].sum()); SUBTITLE("Trays by Grade"); st.bar_chart(df.groupby("grade")["trays"].sum())
+        df=pd.DataFrame(avail); SUBTITLE("Trays by Area"); st.bar_chart(df.groupby("area")["trays"].sum()); SUBTITLE("Trays by Grade"); st.bar_chart(df.groupby("grade")["trays"].sum())
     tab1,tab2,tab3=st.tabs(["🛒 ORDER EGGS","📦 MY ORDERS","🧾 INVOICE + VAT"])
     with tab1:
-        TITLE("🛒 ORDER EGGS - One Order, One Invoice, One Delivery")
-        BLUE_ALERT("Ordering SUBTRACTS trays from listing in REAL time. If you order 8 trays, listing goes from 10 -> 2.")
-        for l in avail: CARD(f"<b>{l['farm']}</b> | Area: {l['area']} | Grade: {l['grade']} | Trays LEFT: {l['trays']} | Buyer Price: R{l['buyer_price']}/tray | Date: {l['date']}")
+        TITLE("🛒 ORDER EGGS - LIVE")
+        BLUE_ALERT("Ordering SUBTRACTS trays in REAL time LIVE.")
+        for l in avail: CARD(f"<b>{l.get('farm_name')}</b> | {l.get('area')} | Grade: {l.get('grade')} | Trays LEFT: {l.get('trays')} | Buyer Price: R{l.get('buyer_price')}/tray | Date: {l.get('listing_date')}")
         if avail:
-            sel=st.selectbox("Pick Farm to Order From",[f"{x['farm']} - {x['grade']} - {x['trays']} trays LEFT - R{x['buyer_price']}/tray" for x in avail],key="buy_sel"); qty=st.number_input("How many trays to order?",min_value=1,value=5); del_date=st.date_input("Delivery Date",value=date.today())
+            sel=st.selectbox("Pick Farm",[f"{x.get('farm_name')} - {x.get('grade')} - {x.get('trays')} trays LEFT - R{x.get('buyer_price')}/tray" for x in avail],key="buy_sel"); qty=st.number_input("How many trays?",min_value=1,value=5); del_date=st.date_input("Delivery Date",value=date.today())
             chosen=avail[0]
             for x in avail:
-                if x["farm"] in sel: chosen=x; break
-            unit=float(chosen["buyer_price"]); total=qty*unit; ex,vat=vat_breakdown(total)
-            W(f"After your order, this listing will have: {chosen['trays'] - qty} trays left (REAL subtraction)",14,"#FFD54F")
-            BIG("TOTAL TO PAY (incl VAT)",f"R{total:.2f}","#FF6D00"); W(f"Subtotal ex VAT: R{ex:.2f} | VAT 15%: R{vat:.2f} | {now_str()}",14,"#FFFFFF")
-            if st.button("✅ ORDER NOW - EggHub Will Deliver",type="primary"):
-                if qty > chosen["trays"]: st.error(f"❌ Only {chosen['trays']} trays left in this listing! Order less or pick another farm.")
+                if x.get("farm_name") in sel: chosen=x; break
+            unit=float(chosen.get("buyer_price") or 0); total=qty*unit; ex,vat=vat_breakdown(total)
+            W(f"After order, listing will have: {int(chosen.get('trays') or 0)-qty} trays left",14,"#FFD54F")
+            BIG("TOTAL (incl VAT)",f"R{total:.2f}","#FF6D00"); W(f"Ex VAT: R{ex:.2f} | VAT 15%: R{vat:.2f} | {now_str()}",14,"#FFFFFF")
+            if st.button("✅ ORDER NOW",type="primary"):
+                if qty > int(chosen.get("trays") or 0): st.error(f"Only {chosen.get('trays')} left!")
                 else:
-                    nid=st.session_state.next_order_id; st.session_state.next_order_id+=1
-                    chosen["trays"] -= qty  # REAL SUBTRACTION FROM LISTING
-                    if chosen["trays"]==0: chosen["status"]="Sold Out"
-                    st.session_state.orders.append({"id":nid,"buyer":b["name"],"farm":chosen["farm"],"trays":qty,"price":unit,"total":total,"order_date":str(date.today()),"delivery_date":str(del_date),"status":"Pending - EggHub to Collect"})
-                    st.success(f"Ordered! {qty} trays from {chosen['farm']} for R{total:.2f}. Listing now has {chosen['trays']} trays left. EggHub will deliver on {del_date}."); st.rerun()
+                    ok=post("egg_orders",{"buyer_name":b.get("name"),"buyer_id":b.get("id"),"farm_name":chosen.get("farm_name"),"trays":qty,"price_per_tray":unit,"total":total,"order_date":str(date.today()),"delivery_date":str(del_date),"status":"Pending - EggHub to Collect"})
+                    if ok:
+                        new_trays=int(chosen.get("trays") or 0)-qty
+                        patch("egg_listings",f"id=eq.{chosen.get('id')}",{"trays":new_trays,"status":"Available" if new_trays>0 else "Sold Out"})
+                        st.success(f"Ordered {qty} trays! Listing now {new_trays} left. LIVE!"); st.rerun()
+                    else: st.error("Order failed")
     with tab2:
         TITLE("📦 MY ORDERS")
-        for o in my_orders: CARD(f"Order #{o['id']} | Farm: {o['farm']} | Trays: {o['trays']} | Total: R{o['total']} | Order: {o['order_date']} | Delivery: {o['delivery_date']} | Status: {o['status']}")
+        for o in my_orders: CARD(f"Order #{o.get('id')} | Farm: {o.get('farm_name')} | Trays: {o.get('trays')} | Total: R{o.get('total')} | Order: {o.get('order_date')} | Delivery: {o.get('delivery_date')} | Status: {o.get('status')} | Added: {str(o.get('created_at'))[:19]}")
+        rows=""
+        for o in my_orders: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('order_date')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('farm_name')}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o.get('trays')}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{o.get('total')}</td></tr>"
+        hc=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🛒 {b.get('name')} - BUYER REPORT</h2><p style="text-align:center;color:#000"><b>Printed:</b> {now_str()}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Farm</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Total</th></tr>{rows}</table></div>"""
+        print_pdf("Buyer Report",hc,"buyer_rep","🖨️ PRINT BUYER REPORT - PDF + DATE")
     with tab3:
         TITLE("🧾 INVOICE + VAT")
         BLUE_ALERT("ONE Tax Invoice from EggHub.")
         if my_orders:
-            sel_o=st.selectbox("Pick Order for Invoice",[f"Order #{x['id']} - {x['trays']} trays - R{x['total']} - {x['order_date']}" for x in my_orders],key="inv_sel_buyer")
+            sel_o=st.selectbox("Pick Order",[f"Order #{x.get('id')} - {x.get('trays')} trays - R{x.get('total')}" for x in my_orders],key="inv_sel")
             chosen_o=my_orders[0]
             for x in my_orders:
-                if str(x["id"]) in sel_o: chosen_o=x; break
-            tot=float(chosen_o["total"]); ex,vat=vat_breakdown(tot)
-            BIG("SUBTOTAL (ex VAT)",f"R{ex:.2f}","#FF8F00"); BIG("VAT 15%",f"R{vat:.2f}","#00BCD4"); BIG("TOTAL (incl VAT)",f"R{tot:.2f}","#00C853")
-            W(f"Invoice No: INV-EGG-{chosen_o['id']} | Date: {chosen_o['order_date']} | Time: {now_str()} | Buyer: {b['name']} | Farm: {chosen_o['farm']}",14,"#FFFFFF")
-            rows=f"<tr><td style='border:1px solid #000;padding:8px;color:#000'>Eggs - {chosen_o['farm']}</td><td style='border:1px solid #000;padding:8px;color:#000'>{chosen_o['trays']}</td><td style='border:1px solid #000;padding:8px;color:#000'>R{float(chosen_o['price']):.2f}</td><td style='border:1px solid #000;padding:8px;color:#000'>R{tot:.2f}</td></tr>"
-            inv_html=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:20px"><h2 style="text-align:center;color:#000">🧾 TAX INVOICE - EggHub SA</h2><p style="color:#000"><b>EggHub SA</b> | Owner: Sbusiso Malambe | WhatsApp: 0761156354<br><b>Date & Time:</b> {now_str()}</p><hr><p style="color:#000"><b>Invoice No:</b> INV-EGG-{chosen_o['id']} | <b>Date:</b> {chosen_o['order_date']}<br><b>Buyer:</b> {b['name']} | <b>Area:</b> {b['area']}<br><b>Farm:</b> {chosen_o['farm']}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Item</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Price</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Total</th></tr>{rows}</table><p style="text-align:right;color:#000"><b>Subtotal ex VAT: R{ex:.2f}</b><br><b>VAT 15%: R{vat:.2f}</b><br><b style="font-size:20px">TOTAL incl VAT: R{tot:.2f}</b></p><p style="text-align:center;color:#000">Thank you! - EggHub SA</p></div>"""
-            print_generic("Invoice",inv_html,"buyer_inv","🖨️ PRINT INVOICE - PDF")
-    st.divider(); TITLE("🖨️ PRINT CENTRE - Buyer")
-    rows=""
-    for o in my_orders: rows+=f"<tr><td style='border:1px solid #000;padding:6px;color:#000'>{o['order_date']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o['farm']}</td><td style='border:1px solid #000;padding:6px;color:#000'>{o['trays']}</td><td style='border:1px solid #000;padding:6px;color:#000'>R{float(o['total']):.2f}</td></tr>"
-    hc=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:15px"><h2 style="text-align:center;color:#000">🛒 {b['name']} - BUYER REPORT</h2><p style="text-align:center;color:#000"><b>Date & Time:</b> {now_str()}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Date</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Farm</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:6px;background:#eee;color:#000">Total</th></tr>{rows}</table><p style="color:#000"><b>Total Spend:</b> R{my_total:.2f}</p></div>"""
-    print_generic("Buyer Report",hc,"buyer_rep","🖨️ PRINT MY BUYER REPORT - PDF")
+                if str(x.get("id")) in sel_o: chosen_o=x; break
+            tot=float(chosen_o.get("total") or 0); ex,vat=vat_breakdown(tot)
+            BIG("SUBTOTAL ex VAT",f"R{ex:.2f}","#FF8F00"); BIG("VAT 15%",f"R{vat:.2f}","#00BCD4"); BIG("TOTAL incl VAT",f"R{tot:.2f}","#00C853")
+            W(f"Invoice INV-EGG-{chosen_o.get('id')} | Date: {chosen_o.get('order_date')} | Time: {now_str()} | Buyer: {b.get('name')}",14,"#FFFFFF")
+            rows=f"<tr><td style='border:1px solid #000;padding:8px;color:#000'>Eggs - {chosen_o.get('farm_name')}</td><td style='border:1px solid #000;padding:8px;color:#000'>{chosen_o.get('trays')}</td><td style='border:1px solid #000;padding:8px;color:#000'>R{float(chosen_o.get('price_per_tray') or 0):.2f}</td><td style='border:1px solid #000;padding:8px;color:#000'>R{tot:.2f}</td></tr>"
+            inv_html=f"""<div style="font-family:Arial;color:#000;background:#fff;padding:20px"><h2 style="text-align:center;color:#000">🧾 TAX INVOICE - EggHub SA</h2><p style="color:#000"><b>EggHub SA</b> | Sbusiso Malambe | 0761156354<br><b>Date & Time:</b> {now_str()}</p><hr><p style="color:#000"><b>Invoice:</b> INV-EGG-{chosen_o.get('id')} | <b>Date:</b> {chosen_o.get('order_date')}<br><b>Buyer:</b> {b.get('name')} | <b>Farm:</b> {chosen_o.get('farm_name')}</p><table style="width:100%;border-collapse:collapse;color:#000"><tr><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Item</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Trays</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Price</th><th style="border:1px solid #000;padding:8px;background:#eee;color:#000">Total</th></tr>{rows}</table><p style="text-align:right;color:#000"><b>Ex VAT: R{ex:.2f}</b><br><b>VAT 15%: R{vat:.2f}</b><br><b style="font-size:20px">TOTAL: R{tot:.2f}</b></p></div>"""
+            print_pdf("Invoice",inv_html,"buyer_inv","🖨️ PRINT INVOICE - PDF + DATE")
 
-st.caption("© 2026 EggHub SA + ChickenPro by Sbusiso Malambe. | No Database - No Requirements - REAL Stock Subtraction!")
+st.caption(COPYRIGHT + " | LIVE on Supabase | Every transaction has Date + Time tracker | Every tab has PDF")
