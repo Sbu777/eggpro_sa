@@ -3,6 +3,19 @@ from supabase import create_client
 from fpdf import FPDF
 import io, datetime
 
+# --- BEAUTY - Keep old look! ---
+st.markdown("""
+<style>
+.main { background: #FFF8E1; }
+h1 { color: #2E7D32 !important; text-align: center; }
+div[data-testid="metric"] { background: white; border-radius: 15px; padding: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); border-left: 5px solid #FFC107; }
+.stButton>button { background: #2E7D32; color: white; border-radius: 12px; font-weight: bold; width: 100%; }
+.stTabs [data-baseweb="tab"] { background: #FFECB3; border-radius: 10px; }
+</style>
+""", unsafe_allow_html=True)
+st.markdown("<h1>🥚 EggPro - EggHub 🐔</h1>", unsafe_allow_html=True)
+st.markdown("<p style='text-align:center; color:#666;'>Farmer • Transporter • Buyer • Admin - All in One Beautiful Place</p>", unsafe_allow_html=True)
+
 st.set_page_config(page_title="EggPro - EggHub", layout="wide")
 SUPABASE_URL = st.secrets["SUPABASE_URL"]
 SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
