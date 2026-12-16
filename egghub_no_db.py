@@ -5,8 +5,8 @@ from datetime import datetime, date
 # Try Supabase, if no secrets use demo mode
 try:
     from supabase import create_client
-    SUPABASE_URL = st.secrets["SUPABASE_URL"]
-    SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
+    SUPABASE_URL = st.secrets["https://pjfxffjktlfuygexnpoj.supabase.co"]
+    SUPABASE_KEY = st.secrets["sb_publishable_rtt27KyRg4XbaoXGzj4EZA_S611-t2VY"]
     supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
     HAS_DB = True
 except:
