@@ -10,8 +10,8 @@ HAS_DB = False
 ADMIN_PASSWORD = ""
 try:
     from supabase import create_client
-    SUPABASE_URL = st.secrets["sb_publishable_rtt27KyRg4XbaoXGzj4EZA_S611-t2V"]
-    SUPABASE_KEY = st.secrets["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBqZnhmZmprdGxmdXlnZXhucG9qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNTA4MzQsImV4cCI6MjExMTYyNjgzNH0.qGNHIkmjh583zadcpszlKr4ZKms4BmHFKMtoBp3qZkE"]
+    SUPABASE_URL = st.secrets["SUPABASE_URL"]  ✅ NAME!
+    SUPABASE_KEY = st.secrets["SUPABASE_KEY"]  ✅ NAME!
     ADMIN_PASSWORD = st.secrets.get("ADMIN_PASSWORD", "")
     supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
     HAS_DB = True
