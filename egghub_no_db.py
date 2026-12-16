@@ -6,8 +6,8 @@ from supabase import create_client
 # ================= CONFIG =================
 st.set_page_config(page_title="EggPro SA", page_icon="🥚", layout="wide")
 
-SUPABASE_URL = "YOUR_SUPABASE_URL"
-SUPABASE_KEY = "YOUR_SUPABASE_ANON_KEY"
+SUPABASE_URL = "https://pjfxffjktlfuygexnpoj.supabase.co"
+SUPABASE_KEY = "sb_publishable_rtt27KyRg4XbaoXGzj4EZA_S611-t2V"
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # ================= CSS =================
